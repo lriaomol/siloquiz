@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Silo Quiz</title>
+<style>
+/* phone side of a live classroom game: big buttons, one thing on screen at a time; no questions or data live here */
+:root{--ink:#262626;--mut:#56636a;--rule:#d9dddf;--panel:#f1f5f5;--grain:#5FAEB5;--hi:#c00000;--lo:#1d3fc7;--same:#56636a;--ok:#008000}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#fff;color:var(--ink);font:18px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;min-height:100dvh}
+header{display:flex;align-items:center;gap:.6rem;padding:.6rem 1rem calc(.6rem);padding-top:max(.6rem,env(safe-area-inset-top));border-bottom:1px solid var(--rule)}
+header b{font-size:1.25rem;margin-right:auto}
+header canvas{width:2.4rem;height:2.4rem}
+header .sc{font-weight:700;font-variant-numeric:tabular-nums}
+main{flex:1;display:flex;flex-direction:column;padding:1rem;padding-bottom:max(1rem,env(safe-area-inset-bottom))}
+section{flex:1;display:none;flex-direction:column;gap:1rem}
+section.on{display:flex}
+h1{font-size:1.9rem;line-height:1.1;margin:.2rem 0}
+h2{font-size:1.25rem;margin:.4rem 0 0}
+p{margin:0}
+.mut{color:var(--mut)}
+input{font:inherit;font-size:1.4rem;padding:.6rem .8rem;border:2px solid var(--rule);border-radius:14px;width:100%}
+input:focus{outline:3px solid var(--grain);border-color:var(--grain)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+.av{border:3px solid transparent;border-radius:16px;background:var(--panel);padding:.2rem;aspect-ratio:1;display:grid;place-items:center}
+.av canvas{width:100%;height:100%}
+.av[aria-pressed=true]{border-color:var(--ink);background:#fff}
+.cols{display:flex;gap:.6rem;flex-wrap:wrap}
+.col{width:2.45rem;height:2.45rem;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 2px var(--rule)}
+.col[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer}
+.go{background:var(--ink);color:#fff;border:0;border-radius:16px;padding:.9rem;font-size:1.4rem;font-weight:700}
+.go:disabled{opacity:.4}
+.big{flex:1;display:grid;place-items:center;text-align:center;align-content:center;gap:.6rem}
+.big canvas{width:min(62vw,300px);height:min(62vw,300px)}
+.ans{flex:1;display:grid;gap:.8rem}
+.ans button{border:0;border-radius:20px;color:#fff;font-size:2.2rem;font-weight:800;min-height:5.5rem}
+.a0{background:var(--hi)}.a1{background:var(--same)}.a2{background:var(--lo)}
+.p0{background:#CC8000}.p1{background:#008000}.p2{background:#0080CC}.p3{background:#2f7d85}
+.bar{height:10px;border-radius:5px;background:var(--rule);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--grain);transition:width .25s linear}
+.res{font-size:2.4rem;font-weight:800}
+.res.ok{color:var(--ok)}.res.no{color:var(--mut)}
+.rank{font-size:1.6rem;font-weight:700}
+.net{font-size:.95rem;color:var(--mut);text-align:center;min-height:1.3em}
+.net.err{color:var(--hi);font-weight:600}
+.code input{text-transform:uppercase;letter-spacing:.2em;text-align:center;font-size:2rem}
+.priv{font-size:.8rem;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><b>Silo Quiz</b><span class="sc" id="h-sc"></span><canvas id="h-av" width="96" height="96" hidden></canvas></header>
+<main>
+  <section id="s-code">
+    <h1>Enter the code on the screen</h1>
+    <div class="code"><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Game code"></div>
+    <button class="go" id="code-go">Go</button>
+  </section>
+  <section id="s-join">
+    <h1>Pick your grain</h1>
+    <div class="grid" id="avs"></div>
+    <div class="cols" id="cols"></div>
+    <input id="name" maxlength="14" placeholder="Nickname" autocomplete="off" spellcheck="false" aria-label="Nickname">
+    <button class="go" id="join">Join</button>
+    <p class="priv">Your nickname and answers go through a public relay server, so use a nickname.</p>
+  </section>
+  <section id="s-wait"><div class="big"><canvas id="w-av" width="600" height="600"></canvas><h1 id="w-t">You're in!</h1><p class="mut" id="w-s">Look at the big screen</p></div></section>
+  <section id="s-q"><h2 id="q-t"></h2><div class="bar"><i id="q-bar"></i></div><div class="ans" id="q-ans"></div></section>
+  <section id="s-sent"><div class="big"><div class="res">Locked in ✓</div><p class="mut">Wait for the reveal</p></div></section>
+  <section id="s-res"><div class="big"><canvas id="r-av" width="600" height="600"></canvas><div class="res" id="r-t"></div><div class="rank" id="r-r"></div><p class="mut" id="r-s"></p></div></section>
+  <section id="s-final"><div class="big"><canvas id="f-cv" width="600" height="600"></canvas><div class="res" id="f-t"></div><div class="rank" id="f-r"></div></div></section>
+  <div class="net" id="net"></div>
+</main>
+<script>
+function loadJS(urls, ok) { const s = document.createElement('script'); s.src = urls[0]; s.onload = ok; s.onerror = () => { if (urls.length > 1) loadJS(urls.slice(1), ok); else document.getElementById('net').textContent = 'Could not load the game library. Check your connection.'; }; document.head.appendChild(s); }
+</script>
+<script>
+/* grains2d: a tiny canvas renderer for grain icons, player avatars and grain medals.
+   No WebGL and no data: shared by the presenter page and the public phone page. */
+const G2 = (() => {
+  const PHI = (1 + Math.sqrt(5)) / 2;
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const nrm = a => { const L = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / L, a[1] / L, a[2] / L]; };
+  const sp = (x, p) => Math.sign(x) * Math.pow(Math.abs(x), p);
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  function rng(s) { let x = Math.floor(Math.abs(s * 2654435761)) % 2147483647 || 7; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+
+  /* avatar shapes: the index is the shape id that phones send */
+  const SH = [
+    {n: 'Sphere', k: 'rev', e: 1, ar: 1, rot: [0.3, 0, 0]},
+    {n: 'Cube', k: 'poly', f: 6, rot: [0.55, 0.68, 0]},
+    {n: 'Tetrahedron', k: 'poly', f: 4, rot: [0.2, 0.75, 0.1]},
+    {n: 'Octahedron', k: 'poly', f: 8, rot: [0.42, 0.55, 0.05]},
+    {n: 'Dodecahedron', k: 'poly', f: 12, rot: [0.4, 0.35, 0.1]},
+    {n: 'Icosahedron', k: 'poly', f: 20, rot: [0.42, 0.3, 0.12]},
+    {n: 'Rod', k: 'rev', e: 0.3, ar: 2.6, rot: [0.5, 0.3, 0.95]},
+    {n: 'Lentil', k: 'rev', e: 1.25, ar: 0.42, rot: [0.6, 0, 0.18]},
+    {n: 'Can', k: 'rev', e: 0.18, ar: 1, rot: [0.42, 0, 0.12]}
+  ];
+  const COLORS = ['#CC0000', '#CC8000', '#008000', '#0080CC', '#0000CC', '#5FAEB5'];
+
+  /* ---- meshes: faces {v: [points], n: outward unit normal}, scaled into the unit sphere ---- */
+  function face(v) {
+    let x = 0, y = 0, z = 0;
+    for (let i = 0; i < v.length; i++) { const a = v[i], b = v[(i + 1) % v.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); }
+    let n = nrm([x, y, z]); const c = v.reduce(add, [0, 0, 0]);
+    if (dot(n, c) < 0) n = n.map(t => -t);
+    return {v, n};
+  }
+  /* body of revolution about the vertical axis: superellipse profile (exponent e), cross-section exponent e2, AR = height / width */
+  function revMesh(s) {
+    const e = s.e ?? 1, ar = s.ar ?? 1, e2 = s.e2 ?? 1, noise = s.noise || 0, NU = s.nu || 40, NV = s.nv || 26;
+    const r0 = rng(s.seed || 1), waves = [];
+    for (let i = 0; i < 7 && noise; i++) waves.push([nrm([r0() * 2 - 1, r0() * 2 - 1, r0() * 2 - 1]), 2 + r0() * 5, r0() * 6.283]);
+    const P = [];
+    let R = 0;
+    for (let i = 0; i <= NV; i++) {
+      const t = -Math.PI / 2 + Math.PI * i / NV, r = Math.pow(Math.max(0, Math.cos(t)), e), y = ar * sp(Math.sin(t), e), row = [];
+      for (let j = 0; j < NU; j++) {
+        const f = 2 * Math.PI * j / NU;
+        let p = [r * sp(Math.cos(f), e2), y, r * sp(Math.sin(f), e2)];
+        if (noise) { const d = nrm(p); let q = 0; for (const [w, fr, ph] of waves) q += Math.sin(fr * dot(w, d) + ph); const m = 1 + noise * q / Math.sqrt(waves.length); p = p.map(x => x * m); }
+        R = Math.max(R, Math.hypot(...p)); row.push(p);
+      }
+      P.push(row);
+    }
+    const F = [];
+    for (let i = 0; i < NV; i++) for (let j = 0; j < NU; j++) { const k = (j + 1) % NU; F.push(face([P[i][j], P[i][k], P[i + 1][k], P[i + 1][j]].map(p => p.map(x => x / R)))); }
+    return F;
+  }
+  function polyV(f) {
+    const p = PHI, q = 1 / PHI, V = [], s = [1, -1];
+    if (f === 4) return [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+    if (f === 8) return [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    if (f === 6 || f === 12) for (const a of s) for (const b of s) for (const c of s) V.push([a, b, c]);
+    if (f === 12) for (const a of s) for (const b of s) V.push([0, a * q, b * p], [a * q, b * p, 0], [b * p, 0, a * q]);
+    if (f === 20) for (const a of s) for (const b of s) V.push([0, a, b * p], [a, b * p, 0], [b * p, 0, a]);
+    return V;
+  }
+  /* faces of a convex polyhedron from its vertices (brute force, fine for 20 vertices) */
+  function hull(V) {
+    const F = [], seen = new Set();
+    for (let i = 0; i < V.length; i++) for (let j = i + 1; j < V.length; j++) for (let k = j + 1; k < V.length; k++) {
+      let n = cross(sub(V[j], V[i]), sub(V[k], V[i])); const L = Math.hypot(...n); if (L < 1e-9) continue;
+      n = n.map(x => x / L); let d = dot(n, V[i]); if (d < 0) { n = n.map(x => -x); d = -d; }
+      if (V.some(v => dot(n, v) > d + 1e-6)) continue;
+      const key = n.map(x => x.toFixed(4)).join(); if (seen.has(key)) continue; seen.add(key);
+      const on = V.filter(v => Math.abs(dot(n, v) - d) < 1e-6), c = on.reduce(add, [0, 0, 0]).map(x => x / on.length);
+      const u = nrm(sub(on[0], c)), w = cross(n, u), ang = v => Math.atan2(dot(sub(v, c), w), dot(sub(v, c), u));
+      on.sort((a, b) => ang(a) - ang(b));
+      F.push({v: on, n});
+    }
+    return F;
+  }
+  function polyMesh(s) {
+    let V = polyV(s.f);
+    if (s.st) V = V.map(p => [p[0], p[1] * s.st, p[2]]);
+    const R = Math.max(...V.map(p => Math.hypot(...p)));
+    return hull(V.map(p => p.map(x => x / R)));
+  }
+  const MC = new Map();
+  function mesh(s) {
+    const key = JSON.stringify([s.k, s.f, s.e, s.ar, s.e2, s.noise, s.seed, s.st, s.nu, s.nv]);
+    if (!MC.has(key)) MC.set(key, s.k === 'poly' ? polyMesh(s) : revMesh(s));
+    return MC.get(key);
+  }
+
+  /* ---- drawing: orthographic, painter's order, Lambert plus a small highlight ---- */
+  const LIGHT = nrm([-0.5, 0.72, 0.55]), HALF = nrm(add(LIGHT, [0, 0, 1]));
+  const hex = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  function draw(ctx, s, cx, cy, R, color, rot) {
+    const F = mesh(s), [rx, ry, rz] = rot || s.rot || [0.4, 0.4, 0];
+    const cX = Math.cos(rx), sX = Math.sin(rx), cY = Math.cos(ry), sY = Math.sin(ry), cZ = Math.cos(rz), sZ = Math.sin(rz);
+    const T = p => { const y1 = p[1] * cX - p[2] * sX, z1 = p[1] * sX + p[2] * cX, x2 = p[0] * cY + z1 * sY, z2 = -p[0] * sY + z1 * cY; return [x2 * cZ - y1 * sZ, x2 * sZ + y1 * cZ, z2]; };
+    const base = hex(color), poly = s.k === 'poly', out = [];
+    for (const f of F) {
+      const n = T(f.n); if (n[2] <= 1e-4) continue;
+      const P = f.v.map(T); let zc = 0; for (const p of P) zc += p[2];
+      const di = Math.max(0, dot(n, LIGHT)), hl = (poly ? 0.2 : 0.28) * Math.pow(Math.max(0, dot(n, HALF)), poly ? 16 : 28), k = 0.36 + 0.64 * di;
+      out.push([zc / P.length, P, base.map(v => Math.round(Math.min(255, v * k + 255 * hl)))]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    ctx.save(); ctx.lineJoin = 'round';
+    const lw = poly ? Math.max(0.8, R / 55) : Math.max(0.5, R / 150);
+    for (const [, P, c] of out) {
+      ctx.beginPath();
+      for (let i = 0; i < P.length; i++) { const X = cx + P[i][0] * R, Y = cy - P[i][1] * R; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }
+      ctx.closePath();
+      const col = `rgb(${c[0]},${c[1]},${c[2]})`;
+      ctx.fillStyle = col; ctx.fill();
+      ctx.lineWidth = lw; ctx.strokeStyle = poly ? `rgb(${c.map(v => Math.round(v * 0.76)).join(',')})` : col; ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const SC = new Map();
+  function sprite(s, px, color, rot, shadow) {
+    px = Math.max(8, Math.round(px));
+    const key = [JSON.stringify(s), px, color, rot ? rot.map(x => x.toFixed(2)).join() : '', shadow ? 1 : 0].join('|');
+    if (SC.has(key)) return SC.get(key);
+    const c = document.createElement('canvas'); c.width = c.height = px; const x = c.getContext('2d');
+    if (shadow) { x.fillStyle = 'rgba(0,0,0,.15)'; x.beginPath(); x.ellipse(px / 2, px * 0.9, px * 0.3, px * 0.055, 0, 0, 7); x.fill(); }
+    draw(x, s, px / 2, px / 2 - (shadow ? px * 0.035 : 0), px * (shadow ? 0.4 : 0.46), color, rot);
+    if (SC.size > 700) SC.clear();
+    SC.set(key, c);
+    return c;
+  }
+  const avatar = (si, ci, px) => sprite(SH[si] || SH[0], px, COLORS[ci] || COLORS[5], null, true);
+
+  /* ---- a medal made of grains: they fall in and pack into a disc; the ribbon is maize and blue ---- */
+  const METAL = {gold: ['#E8B84A', '#F7D56E', '#C8962B', '#FFE08A', '#DCA93C'], silver: ['#C4CACF', '#E6E9EC', '#A3ABB1', '#D5D9DD'], bronze: ['#C4864C', '#E2A36C', '#A3682F', '#D49658']};
+  const RIM = {gold: '#9A7012', silver: '#757E85', bronze: '#77461A'};
+  const easeB = t => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
+  function medal(metal, seed) {
+    const r = rng(seed || 3), cols = METAL[metal] || METAL.gold, rim = RIM[metal] || RIM.gold, N = 30, it = [];
+    for (let i = 0; i < N; i++) { const rr = 0.76 * Math.sqrt((i + 0.5) / N), a = i * 2.39996; it.push({x: rr * Math.cos(a), y: rr * Math.sin(a), sh: SH[Math.floor(r() * SH.length)], c: cols[Math.floor(r() * cols.length)], rot: [r() * 6.3, r() * 6.3, r() * 6.3], z: 0.9 + r() * 0.22}); }
+    it.sort((a, b) => b.y - a.y);
+    it.forEach((g, i) => { g.d = i / N; });
+    return {
+      /* the ribbon hangs from (cx +- spread, top) down to the medal: maize on the left, blue on the right */
+      ribbon(ctx, cx, cy, R, t, top, spread) {
+        const a = clamp((t - 0.72) / 0.25); if (a <= 0) return;
+        top = top ?? cy - R * 2.5; spread = spread ?? R * 0.7;
+        const w = R * 0.27;
+        ctx.save(); ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = Math.max(1, R * 0.03);
+        for (const [k, col] of [[-1, '#FFCB05'], [1, '#00274C']]) {
+          ctx.fillStyle = col; ctx.beginPath();
+          ctx.moveTo(cx + k * R * 0.62, cy - R * 0.55); ctx.lineTo(cx + k * R * 0.06, cy - R * 0.9);
+          ctx.lineTo(cx + k * (spread - w), top); ctx.lineTo(cx + k * (spread + w), top); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      },
+      body(ctx, cx, cy, R, t) {
+        if (t <= 0) return;
+        ctx.save(); ctx.globalAlpha = clamp(t / 0.25);
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fillStyle = rim + '33'; ctx.fill(); ctx.lineWidth = R * 0.08; ctx.strokeStyle = rim; ctx.stroke();
+        ctx.restore();
+        const px = Math.max(18, Math.round(R * 0.5 * Math.min(2, window.devicePixelRatio || 1)));
+        for (const g of it) {
+          const tau = clamp((t - g.d * 0.62) / 0.36); if (tau <= 0) continue;
+          const sz = R * 0.5 * g.z, fall = (1 - easeB(tau)) * R * 3.6;
+          ctx.drawImage(sprite(g.sh, px, g.c, g.rot), cx + g.x * R - sz / 2, cy + g.y * R - sz / 2 - fall, sz, sz);
+        }
+      }
+    };
+  }
+  /* falling grains for the end of the game */
+  function confetti(n, seed) {
+    const r = rng(seed || 9), P = [];
+    for (let i = 0; i < n; i++) P.push({x: r(), y0: -0.1 - r() * 1.1, v: 0.22 + r() * 0.3, a: r() * 6.3, w: (r() - 0.5) * 4, s: 0.022 + r() * 0.03, sh: SH[Math.floor(r() * SH.length)], c: COLORS[Math.floor(r() * COLORS.length)], rot: [r() * 6, r() * 6, 0]});
+    return {
+      draw(ctx, W, H, t) {
+        for (const p of P) {
+          const y = (p.y0 + p.v * t) * H; if (y < -60 || y > H + 60) continue;
+          const sz = p.s * Math.max(W, H), x = p.x * W + Math.sin(t * 1.6 + p.a) * W * 0.02;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(p.a + p.w * t);
+          ctx.drawImage(sprite(p.sh, sz * Math.min(2, window.devicePixelRatio || 1), p.c, p.rot), -sz / 2, -sz / 2, sz, sz);
+          ctx.restore();
+        }
+      }
+    };
+  }
+  return {SH, COLORS, draw, sprite, avatar, medal, confetti, rng, clamp, easeB};
+})();
+
+</script>
+<script>
+(() => {
+  const qs = new URLSearchParams(location.search), ovb = qs.get('broker');
+  const BROKERS = ovb ? [{n: 'test', u: ovb}] : [
+    {n: 'EMQX', u: 'wss://broker.emqx.io:8084/mqtt'},
+    {n: 'HiveMQ', u: 'wss://broker.hivemq.com:8884/mqtt'},
+    {n: 'Mosquitto', u: 'wss://test.mosquitto.org:8081/mqtt'},
+    {n: 'shiftr', u: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public'}
+  ];
+  const $ = q => document.querySelector(q);
+  const get = k => { try { return JSON.parse(localStorage.getItem('siloquiz.' + k)); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem('siloquiz.' + k, JSON.stringify(v)); } catch (e) {} };
+  const clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  let ROOM = clean(qs.get('r'));
+  let pid = get('pid');
+  if (!/^[a-z0-9]{8}$/.test(pid || '')) { pid = Array.from(crypto.getRandomValues(new Uint32Array(8)), x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join(''); put('pid', pid); }
+  const me = Object.assign({name: '', sh: Math.floor(Math.random() * G2.SH.length), co: Math.floor(Math.random() * G2.COLORS.length)}, get('me') || {});
+  let joined = !!ROOM && get('joined') === ROOM, client = null, S = null, lastJoin = 0, scr = '', qShown = -1, finShown = '', qTimer = 0, fRaf = 0;
+  const answered = get('ans:' + ROOM) || {};
+  const P = () => 'siloquiz/v1/' + ROOM;
+
+  function show(id) { if (scr === id) return; scr = id; for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === 's-' + id); }
+  function net(t, err) { const n = $('#net'); n.textContent = t || ''; n.classList.toggle('err', !!err); }
+  function paint(cv, si, ci) { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(G2.avatar(si, ci, cv.width), 0, 0); }
+
+  /* ---- join screen ---- */
+  function buildJoin() {
+    const avs = $('#avs'), cols = $('#cols');
+    avs.innerHTML = ''; cols.innerHTML = '';
+    G2.SH.forEach((s, i) => { const b = document.createElement('button'); b.className = 'av'; b.setAttribute('aria-label', s.n); b.setAttribute('aria-pressed', i === me.sh); const c = document.createElement('canvas'); c.width = c.height = 220; paint(c, i, me.co); b.appendChild(c); b.onclick = () => { me.sh = i; buildJoin(); }; avs.appendChild(b); });
+    G2.COLORS.forEach((c, i) => { const b = document.createElement('button'); b.className = 'col'; b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); b.setAttribute('aria-pressed', i === me.co); b.onclick = () => { me.co = i; buildJoin(); }; cols.appendChild(b); });
+    $('#name').value = me.name || '';
+  }
+  $('#join').onclick = () => {
+    const name = $('#name').value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, 14);
+    if (!name) { $('#name').focus(); net('Type a nickname first', true); return; }
+    me.name = name; put('me', me); joined = true; put('joined', ROOM);
+    sendJoin(); wake(); render();
+  };
+  $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#join').click(); });
+  $('#code-go').onclick = () => { const c = clean($('#code').value); if (c.length < 4) return; ROOM = c; try { const u = new URL(location.href); u.searchParams.set('r', c); history.replaceState(null, '', u); } catch (e) {} joined = get('joined') === ROOM; start(); };
+
+  /* ---- network: try every relay at once, keep the first that carries this game ---- */
+  function connect() {
+    if (!window.mqtt) { net('Loading…'); setTimeout(connect, 300); return; }
+    net('Connecting…');
+    let won = false; const cs = [];
+    const giveUp = setTimeout(() => { if (won) return; cs.forEach(c => { try { c.end(true); } catch (e) {} }); net('Game not found. Check the code, or try mobile data. Tap to retry.', true); $('#net').onclick = () => { $('#net').onclick = null; connect(); }; }, 11000);
+    for (const b of BROKERS) {
+      const o = {clientId: 'sqp_' + pid + '_' + Math.random().toString(36).slice(2, 6), keepalive: 30, reconnectPeriod: 2500, connectTimeout: 8000, clean: true};
+      if (b.user) { o.username = b.user; o.password = b.pass; }
+      let c; try { c = mqtt.connect(b.u, o); } catch (e) { continue; }
+      cs.push(c);
+      c.on('connect', () => { c.subscribe(P() + '/state', {qos: 1}); if (c === client) net(''); });
+      c.on('offline', () => { if (c === client) net('Reconnecting…'); });
+      c.on('error', () => {});
+      c.on('message', (t, buf) => {
+        let s; try { s = JSON.parse(buf.toString()); } catch (e) { return; }
+        if (!s || s.room !== ROOM || !Array.isArray(s.b)) return;
+        if (!won) { won = true; clearTimeout(giveUp); client = c; cs.forEach(o => { if (o !== c) try { o.end(true); } catch (e) {} }); net(''); }
+        if (c === client) onState(s);
+      });
+    }
+  }
+  function send(m, cb) { if (client && client.connected) client.publish(P() + '/p/' + pid, JSON.stringify(m), {qos: 1}, cb); else if (cb) cb(new Error('offline')); }
+  function sendJoin() { lastJoin = Date.now(); send({t: 'join', name: me.name, sh: me.sh, co: me.co}); }
+  let lock = null;
+  async function wake() { try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && joined) wake(); });
+
+  /* ---- game state from the presenter's laptop ---- */
+  function onState(s) {
+    S = s;
+    const row = s.b.find(r => r[0] === pid);
+    if (joined && !row && Date.now() - lastJoin > 2500 && s.ph !== 'final') sendJoin();
+    render();
+  }
+  function header(row) {
+    const av = $('#h-av');
+    if (joined) { av.hidden = false; paint(av, me.sh, me.co); }
+    $('#h-sc').textContent = row ? row[4].toLocaleString('en-US') + ' pts' : '';
+  }
+  function render() {
+    if (!ROOM) { show('code'); return; }
+    if (!joined) { if (scr !== 'join') buildJoin(); show('join'); return; }
+    const row = S ? S.b.find(r => r[0] === pid) : null;
+    header(row);
+    if (!S || !row) { paint($('#w-av'), me.sh, me.co); $('#w-t').textContent = S ? 'Joining…' : "You're in!"; $('#w-s').textContent = 'Look at the big screen'; show('wait'); return; }
+    if (S.ph === 'final') { final(row); return; }
+    if (S.ph === 'open' && S.open) { if (answered[S.q] !== undefined) show('sent'); else question(); return; }
+    if (S.ph === 'reveal') { result(row); return; }
+    paint($('#w-av'), me.sh, me.co); $('#w-t').textContent = me.name; $('#w-s').textContent = 'Look at the big screen'; show('wait');
+  }
+  function question() {
+    if (qShown !== S.q) {
+      qShown = S.q;
+      const poll = S.k === 'poll', L = poll ? ['1', '2', '3', '4'] : ['▲ Higher', '= Same', '▼ Lower'];
+      $('#q-t').textContent = poll ? 'Your vote' : `Round ${S.ri} of ${S.n}`;
+      const box = $('#q-ans'); box.innerHTML = '';
+      L.slice(0, S.o).forEach((t, i) => { const b = document.createElement('button'); b.className = (poll ? 'p' : 'a') + i; b.textContent = t; b.onclick = () => answer(i); box.appendChild(b); });
+      const t0 = Date.now(), dur = (S.left || S.dur || 20) * 1000, bar = $('#q-bar');
+      clearInterval(qTimer); qTimer = setInterval(() => { const f = Math.max(0, 1 - (Date.now() - t0) / dur); bar.style.width = (f * 100) + '%'; if (f <= 0) clearInterval(qTimer); }, 200);
+      bar.style.width = '100%';
+    }
+    show('q');
+  }
+  function answer(a) {
+    if (!S || !S.open || answered[S.q] !== undefined) return;
+    answered[S.q] = a; put('ans:' + ROOM, answered);
+    if (navigator.vibrate) navigator.vibrate(25);
+    show('sent');
+    send({t: 'ans', q: S.q, a}, err => { if (err) { delete answered[S.q]; put('ans:' + ROOM, answered); net('Not sent: tap your answer again', true); qShown = -1; render(); } });
+  }
+  function result(row) {
+    paint($('#r-av'), me.sh, me.co);
+    const r = $('#r-t');
+    if (S.k === 'poll') { r.className = 'res'; r.textContent = 'Thanks for voting'; $('#r-r').textContent = ''; $('#r-s').textContent = 'Look at the big screen'; show('res'); return; }
+    const pts = row[6];
+    if (pts > 0) { r.className = 'res ok'; r.textContent = `Right! +${pts}`; }
+    else if (pts === 0) { r.className = 'res no'; r.textContent = 'Not this time'; }
+    else { r.className = 'res no'; r.textContent = 'No answer'; }
+    $('#r-r').textContent = `#${row[5]} of ${S.nP}`;
+    $('#r-s').textContent = `${row[4].toLocaleString('en-US')} points`;
+    show('res');
+  }
+  function final(row) {
+    const rank = row[5], key = rank + ':' + row[4];
+    $('#f-t').textContent = rank === 1 ? 'You won!' : rank <= 3 ? `Podium: #${rank}` : `#${rank} of ${S.nP}`;
+    $('#f-r').textContent = `${row[4].toLocaleString('en-US')} points`;
+    show('final');
+    if (finShown === key) return; finShown = key;
+    const cv = $('#f-cv'), x = cv.getContext('2d'), W = cv.width, t0 = performance.now();
+    const m = rank <= 3 ? G2.medal(['gold', 'silver', 'bronze'][rank - 1], 20 + rank) : null;
+    cancelAnimationFrame(fRaf); clearInterval(qTimer);
+    const fr = now => {
+      const t = (now - t0) / 1000;
+      x.clearRect(0, 0, W, W);
+      const as = W * 0.96, ay = W * 0.48, mR = as * 0.25, my = ay + as * 0.17;
+      x.drawImage(G2.avatar(me.sh, me.co, Math.round(as)), W / 2 - as / 2, ay - as / 2, as, as);
+      if (m) { m.ribbon(x, W / 2, my, mR, (t - 0.3) / 2.2, ay - as * 0.3, as * 0.24); m.body(x, W / 2, my, mR, (t - 0.3) / 2.2); }
+      if (t < 3.2) fRaf = requestAnimationFrame(fr);
+    };
+    fRaf = requestAnimationFrame(fr);
+  }
+  function start() {
+    if (!ROOM) { show('code'); return; }
+    render(); connect();
+  }
+  loadJS(['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js', 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js']);
+  start();
+})();
+</script>
+</body>
+</html>
