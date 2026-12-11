@@ -21,6 +21,7 @@ section{flex:1;display:none;flex-direction:column;gap:1rem}
 section.on{display:flex}
 h1{font-size:1.9rem;line-height:1.1;margin:.2rem 0}
 h2{font-size:1.25rem;margin:.4rem 0 0}
+.qs{font-size:1.05rem;margin-top:-.6rem}
 p{margin:0}
 .mut{color:var(--mut)}
 input{font:inherit;font-size:1.4rem;padding:.6rem .8rem;border:2px solid var(--rule);border-radius:14px;width:100%}
@@ -49,6 +50,23 @@ button{font:inherit;color:inherit;cursor:pointer}
 .net{font-size:.95rem;color:var(--mut);text-align:center;min-height:1.3em}
 .net.err{color:var(--hi);font-weight:600}
 .code input{text-transform:uppercase;letter-spacing:.2em;text-align:center;font-size:2rem}
+.pick{flex:1;display:flex;flex-direction:column;gap:.7rem}
+.dd{display:flex;align-items:center;gap:.7rem;width:100%;background:#fff;border:2px solid var(--ink);border-radius:16px;padding:.45rem .8rem;text-align:left;min-height:4.4rem}
+.dd canvas{width:4.6rem;height:4.6rem;flex:none}
+.ddt{flex:1;display:flex;flex-direction:column;line-height:1.2}
+.ddt b{font-size:1.2rem}
+.ddt small{color:var(--mut);font-size:1rem}
+.car{font-size:1.5rem;color:var(--mut)}
+.ddl{display:flex;flex-direction:column}
+.ddl[hidden]{display:none}
+.ddl h3{font-size:1rem;margin:.8rem 0 .35rem;color:var(--mut)}
+.ddl h3:first-child{margin-top:.1rem}
+.gg{display:grid;grid-template-columns:repeat(3,1fr);gap:.45rem}
+.gi{background:#fff;border:2px solid var(--rule);border-radius:14px;padding:.3rem .2rem .45rem;display:flex;flex-direction:column;align-items:center;gap:.1rem;font-size:.86rem;font-weight:600;line-height:1.2;white-space:pre-line;text-align:center}
+.gi canvas{width:4.6rem;height:4.6rem}
+.gi[aria-pressed=true]{border-color:var(--ink);background:var(--panel)}
+.pick .go[hidden]{display:none}
+.pick .go{position:sticky;bottom:max(.6rem,env(safe-area-inset-bottom));box-shadow:0 6px 18px rgba(0,0,0,.18)}
 .priv{font-size:.8rem;color:var(--mut)}
 </style>
 </head>
@@ -69,8 +87,8 @@ button{font:inherit;color:inherit;cursor:pointer}
     <p class="priv">Your nickname and answers go through a public relay server, so use a nickname.</p>
   </section>
   <section id="s-wait"><div class="big"><canvas id="w-av" width="600" height="600"></canvas><h1 id="w-t">You're in!</h1><p class="mut" id="w-s">Look at the big screen</p></div></section>
-  <section id="s-q"><h2 id="q-t"></h2><div class="bar"><i id="q-bar"></i></div><div class="ans" id="q-ans"></div></section>
-  <section id="s-sent"><div class="big"><div class="res">Locked in ✓</div><p class="mut">Wait for the reveal</p></div></section>
+  <section id="s-q"><h2 id="q-t"></h2><p class="mut qs" id="q-s" hidden></p><div class="bar"><i id="q-bar"></i></div><div class="ans" id="q-ans"></div></section>
+  <section id="s-sent"><div class="big"><canvas id="s-cv" width="600" height="600" hidden></canvas><div class="res">Locked in ✓</div><p class="mut" id="s-s">Wait for the reveal</p></div></section>
   <section id="s-res"><div class="big"><canvas id="r-av" width="600" height="600"></canvas><div class="res" id="r-t"></div><div class="rank" id="r-r"></div><p class="mut" id="r-s"></p></div></section>
   <section id="s-final"><div class="big"><canvas id="f-cv" width="600" height="600"></canvas><div class="res" id="f-t"></div><div class="rank" id="f-r"></div></div></section>
   <div class="net" id="net"></div>
@@ -287,13 +305,35 @@ const G2 = (() => {
   let pid = get('pid');
   if (!/^[a-z0-9]{8}$/.test(pid || '')) { pid = Array.from(crypto.getRandomValues(new Uint32Array(8)), x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join(''); put('pid', pid); }
   const me = Object.assign({name: '', sh: Math.floor(Math.random() * G2.SH.length), co: Math.floor(Math.random() * G2.COLORS.length)}, get('me') || {});
-  let joined = !!ROOM && get('joined') === ROOM, client = null, S = null, lastJoin = 0, scr = '', qShown = -1, finShown = '', qTimer = 0, fRaf = 0;
-  const answered = get('ans:' + ROOM) || {};
+  const PV = 3;   /* this page's version: 3 = question 7 with the list of grains */
+  let joined = !!ROOM && get('joined') === ROOM, client = null, S = null, lastJoin = 0, hello = false, scr = '', qShown = -1, finShown = '', qTimer = 0, fRaf = 0;
+  const answered = get('ans:' + ROOM) || {}, sentAt = {};
   const P = () => 'siloquiz/v1/' + ROOM;
 
+  function safeSpec(x) {
+    const n = (v, a, b, d) => (typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
+    if (!x || typeof x !== 'object') return {k: 'rev', e: 1, ar: 1};
+    if (x.k === 'poly') return {k: 'poly', f: [4, 6, 8, 12, 20].includes(x.f) ? x.f : 6, st: n(x.st, 0.2, 5, 1)};
+    const o = {k: 'rev', e: n(x.e, 0.05, 3, 1), ar: n(x.ar, 0.1, 5, 1)};
+    if (x.e2 !== undefined) o.e2 = n(x.e2, 0.1, 3, 1);
+    if (x.noise) { o.noise = n(x.noise, 0, 0.3, 0); o.seed = Math.round(n(x.seed, 1, 99, 1)); }
+    return o;
+  }
   function show(id) { if (scr === id) return; scr = id; for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === 's-' + id); }
   function net(t, err) { const n = $('#net'); n.textContent = t || ''; n.classList.toggle('err', !!err); }
   function paint(cv, si, ci) { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(G2.avatar(si, ci, cv.width), 0, 0); }
+  /* question 7's grains: drawn from the shape the laptop sends (a drawing, no data) */
+  const GROT = [0.35, 0.5, 0.15];
+  function grainSprite(i, px) { try { return G2.sprite(safeSpec(S && Array.isArray(S.S) ? S.S[i] : null), px, '#5FAEB5', GROT, false); } catch (e) { return null; } }
+  function grainLabel(i) {
+    const g = S && Array.isArray(S.G) ? S.G[i] : -1, F = S && Array.isArray(S.GF) && typeof S.GF[g] === 'string' ? S.GF[g] : 'Grain';
+    return [F.slice(0, 30), String((S && Array.isArray(S.L) && S.L[i]) || '').slice(0, 60)];
+  }
+  function drawPick(cv) {   /* the grain this phone picked in question 7, else its avatar */
+    const a = S && S.k === 'race' ? answered[S.q] : undefined, sp = Number.isInteger(a) ? grainSprite(a, cv.width) : null;
+    if (!sp) { paint(cv, me.sh, me.co); return; }
+    const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(sp, 0, 0);
+  }
 
   /* ---- join screen ---- */
   function buildJoin() {
@@ -335,7 +375,8 @@ const G2 = (() => {
     }
   }
   function send(m, cb) { if (client && client.connected) client.publish(P() + '/p/' + pid, JSON.stringify(m), {qos: 1}, cb); else if (cb) cb(new Error('offline')); }
-  function sendJoin() { lastJoin = Date.now(); send({t: 'join', name: me.name, sh: me.sh, co: me.co}); }
+  function sendJoin() { lastJoin = Date.now(); hello = true; send({t: 'join', name: me.name, sh: me.sh, co: me.co, pv: PV}); }
+  function reloadFresh() { try { const u = new URL(location.href); u.searchParams.set('v', Date.now().toString(36)); location.replace(u.toString()); } catch (e) { location.reload(); } }
   let lock = null;
   async function wake() { try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && joined) wake(); });
@@ -344,7 +385,7 @@ const G2 = (() => {
   function onState(s) {
     S = s;
     const row = s.b.find(r => r[0] === pid);
-    if (joined && !row && Date.now() - lastJoin > 2500 && s.ph !== 'final') sendJoin();
+    if (joined && (!row || !hello) && Date.now() - lastJoin > 2500 && s.ph !== 'final') sendJoin();   /* once per page load, so the laptop knows this page's version */
     render();
   }
   function header(row) {
@@ -358,8 +399,15 @@ const G2 = (() => {
     const row = S ? S.b.find(r => r[0] === pid) : null;
     header(row);
     if (!S || !row) { paint($('#w-av'), me.sh, me.co); $('#w-t').textContent = S ? 'Joining…' : "You're in!"; $('#w-s').textContent = 'Look at the big screen'; show('wait'); return; }
+    if (Number.isInteger(S.mv) && S.mv > PV) { paint($('#w-av'), me.sh, me.co); $('#w-t').textContent = 'Update this page'; $('#w-s').textContent = 'Tap here to reload'; $('#s-wait').onclick = reloadFresh; scr = ''; show('wait'); return; }
     if (S.ph === 'final') { final(row); return; }
-    if (S.ph === 'open' && S.open) { if (answered[S.q] !== undefined) show('sent'); else question(); return; }
+    if (S.ph === 'racing') { drawPick($('#w-av')); $('#w-t').textContent = 'Race on!'; $('#w-s').textContent = 'Watch the big screen'; scr = ''; show('wait'); return; }
+    if (S.ph === 'open' && S.open) {
+      /* the laptop says this answer never arrived (an older page, or a lost message): ask again */
+      if (answered[S.q] !== undefined && row[7] === 0 && (!sentAt[S.q] || Date.now() - sentAt[S.q] > 4000)) { delete answered[S.q]; put('ans:' + ROOM, answered); qShown = -1; }
+      if (answered[S.q] !== undefined) sentView(); else question();
+      return;
+    }
     if (S.ph === 'reveal') { result(row); return; }
     paint($('#w-av'), me.sh, me.co); $('#w-t').textContent = me.name; $('#w-s').textContent = 'Look at the big screen'; show('wait');
   }
@@ -367,26 +415,72 @@ const G2 = (() => {
     if (qShown !== S.q) {
       qShown = S.q;
       const poll = S.k === 'poll', L = poll ? ['1', '2', '3', '4'] : ['▲ Higher', '= Same', '▼ Lower'];
-      $('#q-t').textContent = poll ? 'Your vote' : `Round ${S.ri} of ${S.n}`;
-      const box = $('#q-ans'); box.innerHTML = '';
-      L.slice(0, S.o).forEach((t, i) => { const b = document.createElement('button'); b.className = (poll ? 'p' : 'a') + i; b.textContent = t; b.onclick = () => answer(i); box.appendChild(b); });
+      $('#q-t').textContent = S.k === 'race' ? `Round ${S.ri || 7} of ${S.n || 7} · double points` : poll ? 'Your vote' : `Round ${S.ri} of ${S.n}`;
+      $('#q-s').hidden = S.k !== 'race'; $('#q-s').textContent = 'Pick a grain: the last one down wins';
+      const box = $('#q-ans'); box.innerHTML = ''; box.className = S.k === 'race' ? 'pick' : 'ans';
+      if (S.k === 'race') buildRace(box);
+      else L.slice(0, S.o).forEach((t, i) => { const b = document.createElement('button'); b.className = (poll ? 'p' : 'a') + i; b.textContent = t; b.onclick = () => answer(i); box.appendChild(b); });
       const t0 = Date.now(), dur = (S.left || S.dur || 20) * 1000, bar = $('#q-bar');
       clearInterval(qTimer); qTimer = setInterval(() => { const f = Math.max(0, 1 - (Date.now() - t0) / dur); bar.style.width = (f * 100) + '%'; if (f <= 0) clearInterval(qTimer); }, 200);
       bar.style.width = '100%';
     }
     show('q');
   }
+  /* question 7: a drop-down with every grain's picture, grouped by family; pick one, then lock it in */
+  function buildRace(box) {
+    let pick = -1;
+    const dd = document.createElement('button'), list = document.createElement('div'), go = document.createElement('button');
+    dd.className = 'dd'; list.className = 'ddl'; go.className = 'go'; go.textContent = 'Race with this grain'; go.hidden = true;
+    const head = () => {
+      dd.innerHTML = ''; dd.setAttribute('aria-expanded', String(!list.hidden));
+      const t = document.createElement('span'), b = document.createElement('b'), s = document.createElement('small'); t.className = 'ddt';
+      if (pick < 0) { b.textContent = 'Choose a grain'; s.textContent = list.hidden ? 'Tap to see all the grains' : 'Scroll and tap one'; }
+      else { const [F, P] = grainLabel(pick), c = document.createElement('canvas'), sp = grainSprite(pick, 184); b.textContent = F; s.textContent = P; c.width = c.height = 184; if (sp) c.getContext('2d').drawImage(sp, 0, 0); dd.appendChild(c); }
+      const car = document.createElement('span'); car.className = 'car'; car.textContent = list.hidden ? '▾' : '▴';
+      t.append(b, s); dd.append(t, car);
+    };
+    const n = Math.min(Number.isInteger(S.o) ? S.o : 0, 80), GN = Array.isArray(S.GN) ? S.GN : [], jobs = [];
+    let grid = null, last = null;
+    for (let i = 0; i < n; i++) {
+      const g = Array.isArray(S.G) ? S.G[i] : 0, lab = grainLabel(i);
+      if (g !== last || !grid) { last = g; const h = document.createElement('h3'); h.textContent = String(GN[g] || 'Grains').slice(0, 40); grid = document.createElement('div'); grid.className = 'gg'; list.append(h, grid); }
+      const b = document.createElement('button'), c = document.createElement('canvas'), t = document.createElement('span');
+      b.className = 'gi'; b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', lab.join(', '));
+      c.width = c.height = 160; jobs.push([c, i]);
+      t.textContent = lab[1].split(' · ').join('\n');
+      b.onclick = () => { pick = i; for (const x of list.querySelectorAll('.gi')) x.setAttribute('aria-pressed', String(x === b)); list.hidden = true; go.hidden = false; head(); window.scrollTo({top: 0}); };
+      b.append(c, t); grid.appendChild(b);
+    }
+    const draw = () => { for (let k = 0; k < 6 && jobs.length; k++) { const [c, i] = jobs.shift(), sp = grainSprite(i, 160); if (sp) c.getContext('2d').drawImage(sp, 0, 0); } if (jobs.length) requestAnimationFrame(draw); };
+    requestAnimationFrame(draw);
+    dd.onclick = () => { list.hidden = !list.hidden; head(); };
+    go.onclick = () => { if (pick >= 0) answer(pick); };
+    head(); box.append(dd, list, go);
+  }
+  function sentView() {
+    const a = answered[S.q], cv = $('#s-cv'), race = S.k === 'race' && Number.isInteger(a);
+    cv.hidden = !race; $('#s-s').textContent = race ? 'Your grain is on the big screen' : 'Wait for the reveal';
+    if (race) drawPick(cv);
+    show('sent');
+  }
   function answer(a) {
     if (!S || !S.open || answered[S.q] !== undefined) return;
-    answered[S.q] = a; put('ans:' + ROOM, answered);
+    answered[S.q] = a; put('ans:' + ROOM, answered); sentAt[S.q] = Date.now(); setTimeout(render, 4600);
     if (navigator.vibrate) navigator.vibrate(25);
-    show('sent');
+    sentView();
     send({t: 'ans', q: S.q, a}, err => { if (err) { delete answered[S.q]; put('ans:' + ROOM, answered); net('Not sent: tap your answer again', true); qShown = -1; render(); } });
   }
   function result(row) {
-    paint($('#r-av'), me.sh, me.co);
+    drawPick($('#r-av'));
     const r = $('#r-t');
     if (S.k === 'poll') { r.className = 'res'; r.textContent = 'Thanks for voting'; $('#r-r').textContent = ''; $('#r-s').textContent = 'Look at the big screen'; show('res'); return; }
+    if (S.k === 'race') {
+      const a = answered[S.q], pos = Array.isArray(S.fo) && a !== undefined ? S.fo.indexOf(a) + 1 : 0, pts = row[6];
+      r.className = 'res ' + (pts > 0 ? 'ok' : 'no');
+      const ord = k => k + (k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th');
+      r.textContent = pts > 0 ? `Last one down: you win! +${pts}` : a === undefined ? 'No pick' : `Too fast! Your grain was ${ord(pos)} of ${Array.isArray(S.fo) ? S.fo.length : S.o} down`;
+      $('#r-r').textContent = `#${row[5]} of ${S.nP}`; $('#r-s').textContent = `${row[4].toLocaleString('en-US')} points`; show('res'); return;
+    }
     const pts = row[6];
     if (pts > 0) { r.className = 'res ok'; r.textContent = `Right! +${pts}`; }
     else if (pts === 0) { r.className = 'res no'; r.textContent = 'Not this time'; }
